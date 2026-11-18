@@ -3,8 +3,11 @@ chcp 936 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 
 rem 参数 force = 强力模式：允许重建缺失或容量不足的 super 逻辑分区
+rem 参数 upgrade = 升级模式：已在运行本移植包时保留数据升级（不执行 fastboot -w）
 set "FORCE="
+set "UPGRADE="
 if /i "%~1"=="force" set "FORCE=1"
+if /i "%~1"=="upgrade" set "UPGRADE=1"
 
 set "ROOT=%~dp0"
 set "PKG=%ROOT%images"
@@ -26,10 +29,10 @@ if not exist "%DEVCHECK%" (echo [错误] 缺少设备预检脚本 flash_device_check.ps1。
 echo.
 echo OS4 RMX5010 haotian OS4.0.4.0 全量镜像包（54 分区）
 echo 适用机型：真我 GT7 Pro / RMX5010，请勿用于其它机型。
-echo 本次首次刷入会清除所有用户数据，包括应用、照片和内置存储文件；请先完成备份。
+if defined UPGRADE (echo 升级模式：保留用户数据，只适用于手机当前已经运行本移植包（haotian）的情况；仍建议先备份。) else (echo 本次首次刷入会清除所有用户数据，包括应用、照片和内置存储文件；请先完成备份。)
 echo 使用包内 platform-tools，无需配置 ADB 环境；电脑仍需安装 USB 驱动。
 echo 先在 bootloader 写入启动相关分区，再切换 fastbootd 写入动态分区。
-if defined FORCE (echo [模式] 强力模式：允许重建 super 逻辑分区，仅在普通刷写报分区缺失或空间不足时使用。) else (echo [模式] 普通刷写。)
+if defined FORCE (echo [模式] 强力模式：允许重建 super 逻辑分区，仅在普通刷写报分区缺失或空间不足时使用。) else if defined UPGRADE (echo [模式] 升级：保留数据。从 ColorOS 或其它系统刷入必须用普通模式清数据，否则无法开机。) else (echo [模式] 普通刷写。从旧版本移植包升级可用 upgrade 参数保留数据。)
 echo.
 set "INIT_BOOT=%ROOT%optional\init_boot_sukisu.img"
 set "VERIFY_EXTRA=-IncludeSukisu"
@@ -41,7 +44,7 @@ echo 相机模块在 SukiSU/KSU 管理器中本地安装，Sense APK 用 LSPosed 启用。
 :confirm_flash
 echo.
 set "CONFIRM="
-set /p "CONFIRM=确认刷入并清除所有用户数据请输入 y 并回车，直接回车或输入其它内容取消："
+if defined UPGRADE (set /p "CONFIRM=确认保留数据升级请输入 y 并回车，直接回车或输入其它内容取消：") else (set /p "CONFIRM=确认刷入并清除所有用户数据请输入 y 并回车，直接回车或输入其它内容取消：")
 if /i not "!CONFIRM!"=="y" (echo 已取消，未操作手机。&exit /b 2)
 if defined FORCE (
     set "CONFIRM_FORCE="
@@ -51,6 +54,7 @@ if defined FORCE (
 
 echo [校验] 开始校验全部 54 个镜像及已选的可选镜像，请稍候...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%VERIFY%" -Strict %VERIFY_EXTRA% || goto :err
+if defined UPGRADE call :upgrade_check || goto :err
 call :one_device >nul 2>&1
 if errorlevel 1 (
     echo 未检测到 fastboot，正在尝试使用包内 ADB 重启到 bootloader...
@@ -97,6 +101,7 @@ echo [1/5] 刷入官方 vbmeta（用于进入 fastbootd）...
 "%FASTBOOT%" flash dtbo "%PKG%\dtbo.img" || goto :err
 "%FASTBOOT%" flash recovery "%PKG%\recovery.img" || goto :err
 echo bootloader 阶段刷写完成。
+if defined UPGRADE (echo [升级] 保留 userdata，不执行 fastboot -w。&goto :after_wipe)
 echo [清除数据] 正在执行 fastboot -w，将清除 userdata 和 cache...
 rem userdata must be formatted with casefold+projid like an on-device format
 rem (vendor sets external_storage.casefold.enabled=1); plain -w leaves /data/media
@@ -108,6 +113,7 @@ if errorlevel 1 (
     "%FASTBOOT%" erase metadata 2>nul
 )
 echo userdata 和 cache 已清除。
+:after_wipe
 
 echo 正在重启至 fastbootd，请等待设备重新连接...
 "%FASTBOOT%" reboot fastboot || goto :err
@@ -142,17 +148,39 @@ echo 覆盖刷入已预置 flags=3 的 vbmeta 三件套（关闭 AVB 验证与 hashtree）...
 "%FASTBOOT%" flash vbmeta_system "%PKG%\vbmeta_system.img" || goto :err
 "%FASTBOOT%" flash vbmeta_vendor "%PKG%\vbmeta_vendor.img" || goto :err
 echo.
-echo [完成] 本脚本指定的 haotian 分区已刷写完成，用户数据已清除。
+if defined UPGRADE (echo [完成] 本脚本指定的 haotian 分区已刷写完成，用户数据已保留。) else (echo [完成] 本脚本指定的 haotian 分区已刷写完成，用户数据已清除。)
 echo 已完成的检查：设备型号/槽位/解锁状态、分区表匹配、COW 快照清理、镜像尺寸。
 echo 手机将停留在 fastbootd，请确认结果后手动重启；脚本不会自动重启。
 echo 按任意键关闭窗口。
 echo.
 echo.
+if defined UPGRADE (
+    echo 升级后开机：已装的 SukiSU、模块、LSPosed、Sense 都会保留；
+    echo 模块低于 1.8.2-lite 时，在 SukiSU/KSU 管理器里安装 camera_fix 下的新模块后重启。
+    pause >nul
+    exit /b 0
+)
 echo 首次开机进入系统后：
 echo 1) 安装 optional\SukiSU_v4.2.0_40900-release.apk；
 echo 2) 安装 camera_fix 目录下的 rmx5010_fod_bridge-1.8.2-lite.zip，重启生效；
 echo 模块自带 ZygiskNext / LSPosed / Sense，安装时自动部署；ColorOS 钱包已预装在镜像里。
 pause >nul
+exit /b 0
+
+:upgrade_check
+rem 手机在系统里时确认当前运行的是本移植包；已在 fastboot 时无法检查，改为二次确认。
+call :one_adb_device >nul 2>&1
+if errorlevel 1 goto :upgrade_check_manual
+"%TOOLS%\adb.exe" -s "!ADB_DEVICE!" shell getprop ro.product.device > "%STATEFILE%" 2>nul
+findstr /i /c:"haotian" "%STATEFILE%" >nul
+if errorlevel 1 (echo [错误] 手机当前系统不是本移植包（ro.product.device 不是 haotian），不能保留数据升级；请改用普通模式清数据刷入。&exit /b 1)
+echo [升级] 已确认手机当前运行本移植包，保留数据升级。
+exit /b 0
+:upgrade_check_manual
+echo [升级] 手机不在系统中，无法确认当前系统。只有手机原本运行本移植包时才能保留数据升级。
+set "CONFIRM_UP="
+set /p "CONFIRM_UP=确认手机当前是本移植包请输入 upgrade 并回车，直接回车取消："
+if /i not "!CONFIRM_UP!"=="upgrade" (echo 已取消，未操作手机。&exit /b 2)
 exit /b 0
 
 :one_device
