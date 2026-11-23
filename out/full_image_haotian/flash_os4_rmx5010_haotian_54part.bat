@@ -156,13 +156,13 @@ echo.
 echo.
 if defined UPGRADE (
     echo 升级后开机：已装的 SukiSU、模块、LSPosed、Sense 都会保留；
-    echo 模块低于 1.8.2-lite 时，在 SukiSU/KSU 管理器里安装 camera_fix 下的新模块后重启。
+    echo 模块低于 1.8.3-lite 时，在 SukiSU/KSU 管理器里安装 camera_fix 下的新模块后重启。
     pause >nul
     exit /b 0
 )
 echo 首次开机进入系统后：
 echo 1) 安装 optional\SukiSU_v4.2.0_40900-release.apk；
-echo 2) 安装 camera_fix 目录下的 rmx5010_fod_bridge-1.8.2-lite.zip，重启生效；
+echo 2) 安装 camera_fix 目录下的 rmx5010_fod_bridge-1.8.3-lite.zip，重启生效；
 echo 模块自带 ZygiskNext / LSPosed / Sense，安装时自动部署；ColorOS 钱包已预装在镜像里。
 pause >nul
 exit /b 0

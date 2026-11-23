@@ -23,6 +23,10 @@
   - 第二批：触控报点率配置、ColorOS 钱包 5 件套（预装，免安装）、GMS 推送不被
     息屏冻结（微信/QQ 进白名单），以及相册桩 1.3——相机点缩略图不装 Sense 也能
     跳到小米相册。
+  - 第八批（11-23）：system `services.jar` 放行真我平台签名的 vendor 应用
+    （CneApp 等）的平台签名权限，与 ColorOS 判定一致——CNE 能为两张卡申请 IMS
+    网络，移动卡 IMS 稳定注册，VoLTE/VoNR 视频通话可用，CneApp 不再崩溃。
+    原 services odex/vdex/art 已删除，首次开机由 odrefresh 编译到 `/data`。
   - 三个镜像与 0.19 包共有的路径，SELinux 标签全部一致。
 - `odm` / `vendor`：OS4.0.0.19 包（原厂底 + 账号闭包、身份、LTPO、指纹等修复）
   加上从模块合入的相机库与配置、微信修复、QESDK seccomp、内核模块与 rc，
@@ -122,7 +126,7 @@ flash_os4_rmx5010_haotian_54part.bat upgrade
 - 手机开机并连着 ADB 时，脚本会先读 `ro.product.device`，不是 `haotian` 就停止，
   不会动手机；手机已经在 fastboot 时无法检查，需要再输入 `upgrade` 确认。
 - **从 ColorOS 或其它系统刷入必须用普通模式清数据**，保留数据会无法开机。
-- 升级后如果模块低于 1.8.2-lite，在 SukiSU/KSU 管理器里安装 `camera_fix` 下的新模块再重启。
+- 升级后如果模块低于 1.8.3-lite，在 SukiSU/KSU 管理器里安装 `camera_fix` 下的新模块再重启。
   1.8.2 会清掉相册桩的过期解析缓存；不装模块的话，保留数据升级后相机缩略图可能
   跳不到小米相册，删掉 `/data/system/package_cache/*/ColorOSGalleryStub-*` 再重启即可。
 
@@ -154,15 +158,15 @@ bootloader 阶段和 `-w`，数据本来就是清的）。
 ## 首次开机后
 
 1. 安装 `optional/SukiSU_v4.2.0_40900-release.apk`（Root 管理器），重启一次。
-2. 安装 `camera_fix/rmx5010_fod_bridge-1.8.2-lite.zip`（KSU 精简模块，versionCode 68，
+2. 安装 `camera_fix/rmx5010_fod_bridge-1.8.3-lite.zip`（KSU 精简模块，versionCode 69，
    只能装在本整包上）。镜像已带模块静态部分和 ColorOS 钱包补丁版，精简模块只负责
    镜像里还没有的修复（屏下指纹/锁屏、抬手亮屏、AOD、计步、IFAA、蓝牙 LHDC、
    双卡数据切换、相机细节等 Sense 修复，以及触控报点率、推送等运行时设置）。
    模块自带安装器，会自动部署 ZygiskNext 1.5.2、LSPosed 2.2.1 (7912)、
-   Sense 1.60（已安装的跳过），并把 Sense 的 LSPosed 作用域直接写进 LSPosed 配置
+   Sense 1.61（已安装的跳过），并把 Sense 的 LSPosed 作用域直接写进 LSPosed 配置
    （不含钱包、NFC、SE、小米 TSM、eID，这些进程在镜像里已是补丁版）。安装完成后重启一次；如果本次新装了
    LSPosed，首次开机后模块会自动补注册作用域，再重启一次即可。
-3. `camera_fix/Sense-1.60.apk` 与模块内置的是同一个文件，只在需要单独安装时用。
+3. `camera_fix/Sense-1.61.apk` 与模块内置的是同一个文件，只在需要单独安装时用。
    手机上已有 debug 签名的 Sense 时不能覆盖安装，需要先卸载 `com.zephiel.sense`。
 4. 详细说明见 `camera_fix/README_FIRST_zh.txt`。未启用 Sense 前，灵动岛为
    donor 默认位置、人脸录入可能卡在进度环（预期）。
@@ -186,7 +190,7 @@ bootloader 阶段和 `-w`，数据本来就是清的）。
 ## 第三方组件与授权
 
 - `optional/SukiSU_v4.2.0_40900-release.apk`：SukiSU 项目发布版，版权归其作者。
-- `camera_fix/Sense-1.60.apk`：Sense 项目提供的 LSPosed 模块，版权归其作者；
+- `camera_fix/Sense-1.61.apk`：Sense 项目提供的 LSPosed 模块，版权归其作者；
   本包中的副本用 `CN=Sense, OU=RMX5010, O=zephiel` 的 release 密钥签名。
 - 模块 zip 内 `installer/` 打包了 LSPosed 2.2.1 (7912) 与 ZygiskNext 1.5.2
   的官方 release，二者均为 GPL-3.0，源码见各自仓库
@@ -207,8 +211,8 @@ metadata/sha256_images.txt
 optional/init_boot_sukisu.img
 optional/SukiSU_v4.2.0_40900-release.apk
 official_vbmeta/        原厂 vbmeta 三件套（先在 bootloader 刷入以进入 fastbootd，收尾时覆盖为 flags=3 版本）
-camera_fix/rmx5010_fod_bridge-1.8.2-lite.zip
-camera_fix/Sense-1.60.apk
+camera_fix/rmx5010_fod_bridge-1.8.3-lite.zip
+camera_fix/Sense-1.61.apk
 camera_fix/README_FIRST_zh.txt
 platform-tools/
 verify_package.ps1

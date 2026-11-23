@@ -13,8 +13,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC="$ROOT/kernel-src/ksu-module"
 BASE="$ROOT/out/rmx5010_fod_bridge-1.7.28-full.zip"
-VER=1.8.2-lite
-VCODE=68
+VER=1.8.3-lite
+VCODE=69
 OUT=${1:-"$ROOT/out/rmx5010_fod_bridge-$VER.zip"}
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT

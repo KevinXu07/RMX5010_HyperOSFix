@@ -316,6 +316,28 @@ rm -rf "$SE/priv-app/Settings/oat"
 [ ! -e "$SE/framework/oat/arm64/miui-services.odex" ]
 
 # ---------------------------------------------------------------- system
+log "system: services.jar realme platform signature for vendor apps (D61/D62)"
+# scripts/patch_services_vendor_sig.py + patches/services-vendor-sig.dex
+# (scripts/build_services_vendor_sig.sh): CneApp & the other realme vendor
+# apps get the platform signature permissions they have on ColorOS, so CNE can
+# request the IMS network (IMS PDN as an Android network, video calls).
+# Patched from the stock jar kept in $W/services.orig.jar, cached per
+# patch-script + dex hash; the dex entries stay stored and 4-byte aligned.
+# The prebuilt services odex/vdex/art no longer match the jar and are
+# removed; odrefresh compiles the system server jar into /data at boot.
+J="$SYS/framework/services.jar"
+[ -f "$W/services.orig.jar" ] || cp "$J" "$W/services.orig.jar"
+VSIG_DEX="$REPO/patches/services-vendor-sig.dex"
+need "$VSIG_DEX"
+PJ="$W/services.patched.$(cat "$REPO/scripts/patch_services_vendor_sig.py" "$VSIG_DEX" | sha256sum | cut -c1-12).jar"
+if [ ! -f "$PJ" ]; then
+  python3 -I "$REPO/scripts/patch_services_vendor_sig.py" "$W/services.orig.jar" "$T/services.jar"     "$VSIG_DEX" | grep -v '^+'
+  zipalign -p -f 4 "$T/services.jar" "$PJ"
+fi
+zipalign -c -p 4 "$PJ"
+put "$PJ" "$J" 0644
+rm -f "$SYS"/framework/oat/arm64/services.{odex,vdex,art}{,.fsv_meta}
+
 log "system: ColorOS wallet NFC service bridge and SecureElement access fallback"
 # XMNfcNci: scripts/patch_xm_nfc.py + patches/cos-wallet/RmxWalletNfc.java,
 # the NFC-service part of COS-WALLET-FIX (eSE route 0x01 -> 0xC0, default
