@@ -1,19 +1,30 @@
 #!/sbin/sh
-# RMX5010 HyperOS OS4.0.4.0 (haotian) system image update for the current slot.
-# Writes system.img from this zip to the logical partition system<slot>.
-# Needs a recovery that maps the dynamic partitions (TWRP / OrangeFox);
-# the stock ColorOS recovery cannot flash this zip.
+# RMX5010 HyperOS OS4.0.4.0 (haotian) image update for the current slot.
+# Writes each partition image in this zip to the logical partition
+# <name><slot>.  Every image is checked inside the zip before anything is
+# written, and read back after writing.  Filled in by
+# scripts/build_recovery_zip.sh.
+# Needs a recovery that maps the dynamic partitions (Skyward / TWRP /
+# OrangeFox); the stock ColorOS recovery cannot flash this zip.
 OUTFD=$2
 ZIPFILE=$3
-IMG=system.img
-WANT_SHA=@SHA256@
-WANT_SIZE=@SIZE@
+PARTS="@PARTS@"
+
+# image_info NAME: sets SHA (sha256 of NAME.img), SIZE (bytes), SHORT.
+image_info() {
+  case $1 in
+@CASES@
+    *) SHA=; SIZE=; SHORT= ;;
+  esac
+}
 
 ui_print() { echo "ui_print $*" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
 abort() { ui_print "错误：$*"; ui_print "未写入任何分区。"; exit 1; }
+# After writing has started: name what is already written.
+fail() { ui_print "错误：$*"; ui_print "已写入：${WRITTEN:-无}"; ui_print "请不要重启，改用 fastbootd 重新刷 $PARTS"; exit 1; }
 
-ui_print "RMX5010 HyperOS OS4.0.4.0 system 更新（视频通话 / IMS 修复）"
-ui_print "system @SHORT@"
+ui_print "@TITLE@"
+for P in $PARTS; do image_info $P; ui_print "  $P $SHORT"; done
 
 # No model check (by request): this zip is for the RMX5010 HyperOS port only.
 ui_print "注意：本包只用于真我 GT7 Pro / RMX5010 HyperOS 移植包，不做机型校验。"
@@ -24,28 +35,45 @@ case "$SLOT" in a|b) SLOT="_$SLOT" ;; esac
 case "$SLOT" in _a|_b) ;; *) abort "读不到当前槽位（ro.boot.slot_suffix=$SLOT）" ;; esac
 ui_print "当前槽位：$SLOT"
 
-TARGET=/dev/block/mapper/system$SLOT
-[ -b "$TARGET" ] || abort "找不到 $TARGET：当前 recovery 没有映射动态分区，请改用 fastbootd 刷 system"
+for P in $PARTS; do
+  image_info $P
+  [ -n "$SHA" ] || abort "脚本里没有 $P 的校验值"
+  T=/dev/block/mapper/$P$SLOT
+  [ -b "$T" ] || abort "找不到 $T：当前 recovery 没有映射动态分区，请改用 fastbootd 刷 $P"
+  PART_SIZE=$(blockdev --getsize64 "$T" 2>/dev/null)
+  [ -n "$PART_SIZE" ] || abort "读不到 $T 大小"
+  [ "$PART_SIZE" -ge "$SIZE" ] || abort "$P$SLOT 只有 $PART_SIZE 字节，镜像需要 $SIZE 字节，请用 fastbootd 刷（会自动扩容）"
+done
 
-PART_SIZE=$(blockdev --getsize64 "$TARGET" 2>/dev/null)
-[ -n "$PART_SIZE" ] || abort "读不到 $TARGET 大小"
-[ "$PART_SIZE" -ge "$WANT_SIZE" ] || abort "system$SLOT 只有 $PART_SIZE 字节，镜像需要 $WANT_SIZE 字节，请用 fastbootd 刷（会自动扩容）"
+for m in /system_root /system /product; do umount "$m" 2>/dev/null; done
 
-umount /system_root 2>/dev/null; umount /system 2>/dev/null
+for P in $PARTS; do
+  image_info $P
+  ui_print "校验包内 $P.img ..."
+  GOT=$(unzip -p "$ZIPFILE" "$P.img" | sha256sum | cut -d' ' -f1)
+  [ "$GOT" = "$SHA" ] || abort "包内 $P.img 校验失败（$GOT），请重新下载"
+done
 
-ui_print "校验压缩包内镜像..."
-GOT=$(unzip -p "$ZIPFILE" "$IMG" | sha256sum | cut -d' ' -f1)
-[ "$GOT" = "$WANT_SHA" ] || abort "包内镜像校验失败（$GOT），请重新下载"
-
-ui_print "写入 $TARGET ..."
-blockdev --setrw "$TARGET" 2>/dev/null
-unzip -p "$ZIPFILE" "$IMG" | dd of="$TARGET" bs=4194304 2>/dev/null || { ui_print "错误：写入中断，system$SLOT 已不完整，请不要重启，改用 fastbootd 重新刷 system"; exit 1; }
+WRITTEN=
+for P in $PARTS; do
+  T=/dev/block/mapper/$P$SLOT
+  ui_print "写入 $T ..."
+  blockdev --setrw "$T" 2>/dev/null
+  unzip -p "$ZIPFILE" "$P.img" | dd of="$T" bs=4194304 2>/dev/null || fail "$P$SLOT 写入中断，该分区已不完整"
+  WRITTEN="$WRITTEN $P$SLOT"
+done
 sync
 
-ui_print "回读校验..."
-GOT=$(head -c "$WANT_SIZE" "$TARGET" | sha256sum | cut -d' ' -f1)
-[ "$GOT" = "$WANT_SHA" ] || { ui_print "错误：回读校验不一致（$GOT），请不要重启，改用 fastbootd 重新刷 system"; exit 1; }
+for P in $PARTS; do
+  image_info $P
+  T=/dev/block/mapper/$P$SLOT
+  ui_print "回读校验 $P$SLOT ..."
+  GOT=$(head -c "$SIZE" "$T" | sha256sum | cut -d' ' -f1)
+  [ "$GOT" = "$SHA" ] || fail "$P$SLOT 回读校验不一致（$GOT）"
+done
 
-ui_print "完成：system$SLOT 已更新，可以重启。"
-ui_print "首次开机 ART 会重新编译 services.jar，开机比平时慢一些。"
+ui_print "完成：$PARTS 已更新到 $SLOT 槽，可以重启。"
+case " $PARTS " in
+  *" system "*) ui_print "首次开机会重新编译部分系统组件，比平时慢一些。" ;;
+esac
 exit 0

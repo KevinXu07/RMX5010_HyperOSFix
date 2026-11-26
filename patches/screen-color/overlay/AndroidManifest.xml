@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- RMX5010 HyperOS port: let ColorDisplayService accept the ColorOS render
-     intents (standard 301, nature 303, vivid 307) that RmxScreenColorBridge
-     writes to display_color_mode.  Static, above android.overlay.common
-     (FrameworksResCommon_Sys, priority 100), which sets the stock list. -->
+<!-- RMX5010 HyperOS port framework-res overlay.  Static, above
+     android.overlay.common (FrameworksResCommon_Sys, priority 100).
+     - res/values: let ColorDisplayService accept the ColorOS render intents
+       (standard 301, nature 303, vivid 307) that RmxScreenColorBridge writes
+       to display_color_mode; FrameworksResCommon_Sys sets the stock list.
+     - res/xml/power_profile (from patches/power-profile): the stock realme
+       power profile, battery.capacity 6500 instead of the AOSP placeholder 2. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.rmx5010.overlay.colormodes"
     android:versionCode="1"

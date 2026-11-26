@@ -8,13 +8,17 @@
 #       -> patches/miui-services-bridges.dex, added to
 #       system_ext/framework/miui-services.jar as an extra classesN.dex by
 #       scripts/patch_miui_services_greeze.py
-#   patches/screen-color/overlay/ -> patches/screen-color/RMX5010ColorModes.apk
-#       static RRO for android: config_availableColorModes + ColorOS render
-#       intents 301/303/307, installed to product/overlay by
-#       scripts/merge_module_into_image.sh.  targetSdk 28: OverlayManager does
-#       not enforce <overlayable> for a preinstalled pre-Q overlay, so the
-#       result does not depend on whether framework-res declares this
-#       resource overlayable.
+#   patches/screen-color/overlay/ + patches/power-profile/res/
+#       -> patches/screen-color/RMX5010ColorModes.apk
+#       static RRO for android, installed to product/overlay by
+#       scripts/merge_module_into_image.sh:
+#         config_availableColorModes + ColorOS render intents 301/303/307
+#         xml/power_profile: the stock realme power profile (battery.capacity
+#           6500); framework-res only has the AOSP placeholder (capacity 2), so
+#           SecurityCenter's low battery dialog and battery page showed 0 h 0 min
+#       targetSdk 28: OverlayManager does not enforce <overlayable> for a
+#       preinstalled pre-Q overlay, so the result does not depend on whether
+#       framework-res declares these resources overlayable.
 #
 # Env:
 #   BUILD_TOOLS   build-tools directory (default: /d/AndroidSDK/build-tools/36.0.0)
@@ -51,12 +55,13 @@ JAVA_HOME="$JAVA_HOME" "$BT/d8.bat" --release --min-api 35 --lib "$(win "$ANDROI
 cp "$TMP/dex/classes.dex" "$ROOT/patches/miui-services-bridges.dex"
 echo "dex: $ROOT/patches/miui-services-bridges.dex"
 
-# ---- colour mode overlay
+# ---- framework-res overlay (colour modes + power profile)
 mkdir -p "$TMP/compiled"
 "$BT/aapt2.exe" compile --dir "$(win "$SC/overlay/res")" -o "$(win "$TMP/compiled/res.zip")"
+"$BT/aapt2.exe" compile --dir "$(win "$ROOT/patches/power-profile/res")" -o "$(win "$TMP/compiled/power_profile.zip")"
 "$BT/aapt2.exe" link -o "$(win "$TMP/unsigned.apk")" \
   --manifest "$(win "$SC/overlay/AndroidManifest.xml")" \
-  -I "$(win "$ANDROID_JAR")" "$(win "$TMP/compiled/res.zip")" \
+  -I "$(win "$ANDROID_JAR")" "$(win "$TMP/compiled/res.zip")" "$(win "$TMP/compiled/power_profile.zip")" \
   --min-sdk-version 28 --target-sdk-version 28
 "$BT/zipalign.exe" -p -f 4 "$(win "$TMP/unsigned.apk")" "$(win "$TMP/aligned.apk")"
 JAVA_HOME="$JAVA_HOME" "$BT/apksigner.bat" sign \

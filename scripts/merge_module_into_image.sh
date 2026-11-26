@@ -88,10 +88,13 @@ for n in DevicesOverlay DevicesAndroidOverlay; do
   put "$T/$n.apk" "$PR/overlay/$n.apk" 0644
 done
 
-log "product: screen colour modes overlay (ColorOS render intents 301/303/307)"
+log "product: framework-res overlay (ColorOS render intents 301/303/307, realme power_profile)"
 # RmxScreenColorBridge (in miui-services, see system_ext below) writes these
 # intents to display_color_mode; ColorDisplayService only accepts modes listed
-# in config_availableColorModes.  Built by scripts/build_miui_services_bridges.sh.
+# in config_availableColorModes.  The same overlay carries the stock realme
+# power_profile (battery.capacity 6500); framework-res only has the AOSP
+# placeholder (2), which made the low battery dialog say 0 h 0 min.
+# Built by scripts/build_miui_services_bridges.sh.
 put "$REPO/patches/screen-color/RMX5010ColorModes.apk" "$PR/overlay/RMX5010ColorModes.apk" 0644
 python3 -I "$REPO/scripts/apk_sigblock.py" check "$PR/overlay/RMX5010ColorModes.apk"
 

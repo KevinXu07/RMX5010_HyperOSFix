@@ -27,6 +27,9 @@
     （CneApp 等）的平台签名权限，与 ColorOS 判定一致——CNE 能为两张卡申请 IMS
     网络，移动卡 IMS 稳定注册，VoLTE/VoNR 视频通话可用，CneApp 不再崩溃。
     原 services odex/vdex/art 已删除，首次开机由 odrefresh 编译到 `/data`。
+  - 第九批（11-25）：product 的 `overlay/RMX5010ColorModes.apk` 加入真我原厂
+    `power_profile`（电池容量 6500 mAh）。框架自带的是 AOSP 占位值 2 mAh，低电量
+    弹窗和电池页面的预计可用时长一直显示 0 小时 0 分钟；改后 15% 电量显示约 2 小时 23 分钟。
   - 三个镜像与 0.19 包共有的路径，SELinux 标签全部一致。
 - `odm` / `vendor`：OS4.0.0.19 包（原厂底 + 账号闭包、身份、LTPO、指纹等修复）
   加上从模块合入的相机库与配置、微信修复、QESDK seccomp、内核模块与 rc，
