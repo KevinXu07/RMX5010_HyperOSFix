@@ -2,12 +2,23 @@
 chcp 936 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 
-rem 参数 force = 强力模式：允许重建缺失或容量不足的 super 逻辑分区
-rem 参数 upgrade = 升级模式：已在运行本移植包时保留数据升级（不执行 fastboot -w）
+rem 双击运行即可：开头按 Y 保留数据升级，按 N 清数据全新刷入，不用带参数。
+rem 可选参数 force = 强力模式：允许重建缺失或容量不足的 super 逻辑分区（清数据）
+rem 可选参数 upgrade = 直接进入保留数据升级，跳过开头的 Y/N 选择
 set "FORCE="
 set "UPGRADE="
 if /i "%~1"=="force" set "FORCE=1"
 if /i "%~1"=="upgrade" set "UPGRADE=1"
+if defined FORCE goto :mode_done
+if defined UPGRADE goto :mode_done
+echo.
+echo 请选择刷机方式：
+echo   Y = 保留数据升级：手机现在已经在运行本移植包（haotian，任何旧版本）
+echo   N = 清数据全新刷入：从 ColorOS 或其它系统刷入，或者想清空重来
+choice /c YN /n /m "保留数据升级请按 Y，清数据刷入请按 N："
+if errorlevel 2 goto :mode_done
+if errorlevel 1 set "UPGRADE=1"
+:mode_done
 
 set "ROOT=%~dp0"
 set "PKG=%ROOT%images"
@@ -32,7 +43,7 @@ echo 适用机型：真我 GT7 Pro / RMX5010，请勿用于其它机型。
 if defined UPGRADE (echo 升级模式：保留用户数据，只适用于手机当前已经运行本移植包（haotian）的情况；仍建议先备份。) else (echo 本次首次刷入会清除所有用户数据，包括应用、照片和内置存储文件；请先完成备份。)
 echo 使用包内 platform-tools，无需配置 ADB 环境；电脑仍需安装 USB 驱动。
 echo 先在 bootloader 写入启动相关分区，再切换 fastbootd 写入动态分区。
-if defined FORCE (echo [模式] 强力模式：允许重建 super 逻辑分区，仅在普通刷写报分区缺失或空间不足时使用。) else if defined UPGRADE (echo [模式] 升级：保留数据。从 ColorOS 或其它系统刷入必须用普通模式清数据，否则无法开机。) else (echo [模式] 普通刷写。从旧版本移植包升级可用 upgrade 参数保留数据。)
+if defined FORCE (echo [模式] 强力模式：允许重建 super 逻辑分区，仅在普通刷写报分区缺失或空间不足时使用。) else if defined UPGRADE (echo [模式] 升级：保留数据。从 ColorOS 或其它系统刷入必须在开头按 N 清数据，否则无法开机。) else (echo [模式] 普通刷写：清除数据。从旧版本移植包升级想保留数据，请重新运行脚本并在开头按 Y。)
 echo.
 set "INIT_BOOT=%ROOT%optional\init_boot_sukisu.img"
 set "VERIFY_EXTRA=-IncludeSukisu"
@@ -43,9 +54,8 @@ echo 相机模块在 SukiSU/KSU 管理器中本地安装，Sense APK 用 LSPosed 启用。
 
 :confirm_flash
 echo.
-set "CONFIRM="
-if defined UPGRADE (set /p "CONFIRM=确认保留数据升级请输入 y 并回车，直接回车或输入其它内容取消：") else (set /p "CONFIRM=确认刷入并清除所有用户数据请输入 y 并回车，直接回车或输入其它内容取消：")
-if /i not "!CONFIRM!"=="y" (echo 已取消，未操作手机。&exit /b 2)
+if defined UPGRADE (choice /c YN /n /m "确认保留数据升级？按 Y 开始，按 N 取消：") else (choice /c YN /n /m "确认刷入并清除所有用户数据？按 Y 开始，按 N 取消：")
+if errorlevel 2 (echo 已取消，未操作手机。&exit /b 2)
 if defined FORCE (
     set "CONFIRM_FORCE="
     set /p "CONFIRM_FORCE=强力模式会删除并重建缺失或过小的逻辑分区，输入 force 确认，直接回车取消："
@@ -173,14 +183,13 @@ call :one_adb_device >nul 2>&1
 if errorlevel 1 goto :upgrade_check_manual
 "%TOOLS%\adb.exe" -s "!ADB_DEVICE!" shell getprop ro.product.device > "%STATEFILE%" 2>nul
 findstr /i /c:"haotian" "%STATEFILE%" >nul
-if errorlevel 1 (echo [错误] 手机当前系统不是本移植包（ro.product.device 不是 haotian），不能保留数据升级；请改用普通模式清数据刷入。&exit /b 1)
+if errorlevel 1 (echo [错误] 手机当前系统不是本移植包（ro.product.device 不是 haotian），不能保留数据升级；请重新运行脚本，在开头按 N 清数据刷入。&exit /b 1)
 echo [升级] 已确认手机当前运行本移植包，保留数据升级。
 exit /b 0
 :upgrade_check_manual
 echo [升级] 手机不在系统中，无法确认当前系统。只有手机原本运行本移植包时才能保留数据升级。
-set "CONFIRM_UP="
-set /p "CONFIRM_UP=确认手机当前是本移植包请输入 upgrade 并回车，直接回车取消："
-if /i not "!CONFIRM_UP!"=="upgrade" (echo 已取消，未操作手机。&exit /b 2)
+choice /c YN /n /m "手机当前确实是本移植包？按 Y 继续保留数据升级，按 N 取消："
+if errorlevel 2 (echo 已取消，未操作手机。&exit /b 2)
 exit /b 0
 
 :one_device

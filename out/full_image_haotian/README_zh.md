@@ -71,10 +71,12 @@
 ## 刷入步骤
 
 1. 确认 `images/` 下有 54 个 `.img`，`metadata/sha256_images.txt` 有 54 行。
-2. 双击运行 `flash_os4_rmx5010_haotian_54part.bat`（强力模式、保留数据升级见下文）。
+2. 双击运行 `flash_os4_rmx5010_haotian_54part.bat`，开头会问刷机方式：
+   手机已经在运行本移植包、想保留数据升级按 **Y**；从 ColorOS 或其它系统刷入、
+   或想清空重来按 **N**（不用带参数；强力模式见下文）。
 3. 脚本会先调用 `verify_package.ps1 -Strict -IncludeSukisu` 校验 54 个镜像，
    任一失败会停止。
-4. 输入 `y` 确认后：
+4. 再按 `Y` 确认（按 `N` 取消，不会动手机）后：
    - **设备预检**：读取 product / current-slot / unlocked，核对 8 个启动分区
      是否都在设备分区表里；设备或刷机包不匹配时在写入前停止
    - bootloader 阶段刷 8 个启动分区
@@ -116,19 +118,16 @@ flash_os4_rmx5010_haotian_54part.bat force
 A 槽、清 COW、重建 super 逻辑分区再刷。这里改为只修有问题的分区，避免整表
 重建带来的容量偏差。
 
-## 保留数据升级（upgrade）
+## 保留数据升级（开头按 Y）
 
-```
-flash_os4_rmx5010_haotian_54part.bat upgrade
-```
-
+双击脚本，开头问刷机方式时按 **Y** 即可（也可以带 `upgrade` 参数直接跳过这个选择）。
 手机**已经在运行本移植包**（任何旧版本）时，用这个模式升级可以不清数据：
 流程与普通刷写相同，只是跳过 `fastboot -w`。已装的 SukiSU、模块、LSPosed、Sense
 和应用数据都会保留。
 
 - 手机开机并连着 ADB 时，脚本会先读 `ro.product.device`，不是 `haotian` 就停止，
-  不会动手机；手机已经在 fastboot 时无法检查，需要再输入 `upgrade` 确认。
-- **从 ColorOS 或其它系统刷入必须用普通模式清数据**，保留数据会无法开机。
+  不会动手机；手机已经在 fastboot 时无法检查，会再问一次，按 `Y` 继续。
+- **从 ColorOS 或其它系统刷入必须在开头按 N 清数据**，保留数据会无法开机。
 - 升级后如果模块低于 1.8.3-lite，在 SukiSU/KSU 管理器里安装 `camera_fix` 下的新模块再重启。
   1.8.2 会清掉相册桩的过期解析缓存；不装模块的话，保留数据升级后相机缩略图可能
   跳不到小米相册，删掉 `/data/system/package_cache/*/ColorOSGalleryStub-*` 再重启即可。
