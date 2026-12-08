@@ -140,3 +140,56 @@ GMS 不在 `MILLET_NO_RESTRICT_APP` 白名单里，也不靠“省电策略：�
 这段时间内 6667 和 14303 都不在冻结列表里，Greeze 历史也没有 `FZ uid = 10277`。修复前，同样的息屏时长会在 60 s 时出现 `quick freeze`。GcmService 一直是 `connected=mtalk.google.com:5228`、`Is client connected: true`。
 
 还没做：用另一台设备给 Telegram 等 FCM 应用发消息，测息屏下的实际到达延迟（需要用户操作）。
+
+## 5. 2026-11-26 复查：millet 已上报网络包，Greeze 偶尔不解冻（OS4.0.4.0 合入版）
+
+环境：system `9b001476`、product `4cb69545`，millet 7 个模块由 vendor rc 加载，`MilletEnable=true`，`mGmsLimitEnabled=false`。用户反馈微信、QQ 息屏消息仍偶有延迟。日志在 `work/push/`（`push_1126*.txt` logcat，`dev_mon*.txt` 每秒冻结状态/连接接收队列/millet 登记，`dev_km*.txt` 内核 millet 上报，`greezer_*.txt`）。
+
+### 链路（逆向 miui-services.jar `com.miui.server.greeze` + millet_pkg.ko）
+
+1. 冻结时 `ActionExecute.dealFrozenPrepare` / `setPkgData(uid, 0/3000/8000)` 在 `needMonitorNet`（`AurogonImmobulusMode.isNeedRestictNetworkPolicy`：包名在 `mMessageApp`，微信/QQ 在内）为真时调 `GreezeManagerService.monitorNet` → `nAddConcernedUid`，内核 millet_pkg 把 uid 记进 `uid_rec`（`/proc/millet/millet_stat` 的 `uid_rec:` 一行）。
+2. 该 uid 收发包时 millet_pkg `uid_rec_hash_find_and_clear`：**上报一次就清掉登记**，type=5 经 netlink 发给 `millet_monitor`（端口是它的线程 id），再转给 `GreezeManagerService.reportNet`。
+3. `reportNet`：`getFrozenInfo(uid)` 为空（应用当时没冻）→ 交给 PowerKeeper 回调 `dealPkg`，推迟冻结（之后的 `FZ reason : packet`）；不为空 → `isFrozenByLaunchMode` 为真时只 `addLaunchModeQiutList`，否则 `thawUid(uid, 1000, "packet")`。`thawUid` 在 `mCommonPatternMode` 为真且原因不含 Start/Activity 时直接返回 false。这两处都不打日志。
+
+### 实测
+
+- 22:36:30 微信被冻（`from system`），用户约 22:37:0x 发消息，期间无 `packet` 解冻，22:37:33 被自己的闹钟解冻，通知 22:37:33.58 才出，延迟约半分钟。
+- 冻结中连接接收队列里有数据（例：QQ `rx=0x14E0` 持续增长、微信 `rx=0x7B`），`uid_rec` 却是空的：登记已被某次上报用掉，但应用没被解冻，之后再来包内核也不会再报。
+- 手动 `cmd greezer monitor 10374`（=重新登记）后，下一个包 22:44:15 立即 `THAW reason : packet`，说明内核 hook 和解冻本身都正常。
+- 内核调试（`millet_core` 参数 `millet_debug=1`）确认：22:55:16（QQ）和 22:55:20（微信）都有 `type=5 ... nlmsg_unicast snd msg success`，`uid_rec` 随之清空，Greeze 无解冻。
+- 打开 `persist.sys.gz.debug=true` 重启后：22:58:55 `Receive frozen pkg net: uid=10374`，**之后既无 `reportNet null` 也无 THAW**，即走了 `getFrozenInfo` 非空分支后被静默放过（`isFrozenByLaunchMode` 分支或 `thawUid` 的 `mCommonPatternMode` 提前返回）。重启后 30 分钟约 85 次冻结中上报只漏 1 次；重启前 10 次漏 2 次。services.jar / framework.jar / miui-framework.jar 里都没有 `notifyCommonPatternModeStatus` 的调用方，更可能是启动加速冻结标记的问题（亮屏 `LM FZ [1000]` 会把已冻结的应用也标上，`LM timeout/finish THAW` 列表常含 10374/10375）。
+- 另一问题：开机后微信由开机广播拉起，5 s 后即被 `new process` 冻结，`:push` 进程没起来、没有任何 TCP 连接，网络包解冻无从谈起；打开一次微信之前收不到消息。
+
+### 根因（11-28 追查）
+
+`GreezeManagerService.updateFrozenInfoForImmobulus(uid, type)` **不比较 uid**：遍历 `mFrozenPids`，把**所有**已冻结进程的 `isFrozenByLaunchMode`（type 0x10）或 `isFrozenByImmobulus`（0x8）置真。该标记只在启动加速结束时 `QuitLaunchModeAction` → `resetStatusForImmobulus(0x10)` 清掉。
+
+`AurogonImmobulusMode.triggerQuickFreezeAction(uid)`（应用离开前台 `triggerQuickFreezeMode ... reason = quit` 后，经 `repeatCheckAppForImmobulusMode` 每 500 ms 重查）发现目标已被别的路径冻结时，调用 `updateFrozenInfoForImmobulus(uid, 0x10)`，此时并不在启动加速中，于是所有已冻结应用被打上启动加速标记、且要等下一次启动加速（通常是下次亮屏）结束才清。期间 `reportNet` 走 `isFrozenByLaunchMode` 分支，只 `addLaunchModeQiutList`，不解冻。
+
+本机触发者是日历 `com.android.calendar`（uid 10293，桌面有日历小部件）：亮屏/离开应用后日志每 500 ms 一条 `uid = 10293 is widget app!`，熄屏约 5 s 后 PowerKeeper 以 `screen_off` 冻结日历，紧接着 `uid = 10293 is frozen app, skip check!` → 全部已冻结应用被标记。三次漏解冻全部对上：
+
+| 日历被冻 | 当时已冻结 | 被推迟的网络包 | 放出 |
+|---|---|---|---|
+| 22:36:34.95 | 微信（22:36:30） | 微信消息约 22:37:0x | 22:37:33 微信闹钟；22:37:35 `LM finish THAW uid = [10374 …]` |
+| 22:55:04.80 | 微信、QQ | QQ 22:55:16、微信 22:55:20 | 之后的闹钟/亮屏 |
+| 22:58:50.41 | 微信（22:58:50.45） | 微信 22:58:55.70 `Receive frozen pkg net`，无 THAW | 22:59:02 闹钟 |
+
+`LM timeout/finish THAW` 名单里经常出现不在对应 `LM FZ` 名单里的 10374/10375，就是 `mQuitLaunchModeList` 里积压的这些推迟解冻。之所以是间歇的：只有标记那一刻已冻结的进程受影响，应用被解冻再冻结后 FrozenInfo 重建、标记消失；所以只有“熄屏后第一轮冻结期间到达的消息”会被压到下次亮屏或应用自己的闹钟。
+
+“启动加速靠超时结束”是原版行为：原版 services.jar 同样没有 `finishLaunchMode` 调用，不是移植缺失。
+
+### 修法（已验证，随 OS4.0.5 进镜像）
+
+`scripts/patch_miui_services_greeze.py` 追加两处：
+1. `updateFrozenInfoForImmobulus`：循环里加 `FrozenInfo.uid == uid` 判断，只标记传入的 uid（三个调用方 `triggerLaunchModeAction` / `TriggerImmobulusModeAction` / `triggerQuickFreezeAction` 本来就是逐个 uid 调用）。
+2. `reportNet`：`isFrozenByLaunchMode` 只在 `AurogonImmobulusMode.isRunningLaunchMode()` 为真时才推迟；不在启动加速中就直接 `thawUid(uid, 1000, "packet")`，防止快速冻结把正在冻结的消息应用自己标上后残留。
+
+随 system_ext 进镜像，再用同样的三路日志验证：熄屏后日历被冻结那一轮里，微信/QQ 的 `Receive frozen pkg net` 都应紧跟 `THAW ... reason : packet`。开机后微信被 `new process` 冻结一项另议。
+
+### 验证（12-08，临时 KSU 模块挂补丁版 jar `7320315f`）
+
+- 一小时熄屏/亮屏混合使用：冻结期间的 `Receive frozen pkg net` 全部紧跟 `THAW ... reason : packet`，0 次漏解冻。
+- 关键一例：12:49:42 快速冻结检查（uid 10411）触发时微信处于冻结状态，旧代码会把微信错标；补丁后 12:50:54.112 收到微信网络包、.122 解冻，12:51:02 熄屏状态下通知弹出。
+- 4.0.4.0 不再单独出镜像/卡刷包，改动直接做进 OS4.0.5 的 system_ext；验证后测试模块已删（重启后挂载失效）。
+
+调试开关已恢复：`persist.sys.gz.debug=false`（下次开机生效），`millet_debug=0`。

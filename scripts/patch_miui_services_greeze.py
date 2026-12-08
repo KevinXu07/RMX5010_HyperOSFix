@@ -40,6 +40,13 @@
   7. AurogonImmobulusMode（Sense 的 WalletFreezeExemption）：isNoRestrictApp 对钱包为真、
      isNoRestrictFreezeable 对钱包为假、TransfermLocalAllowList 加入钱包；
      第 2 项的 mLocalAllowList 也加入钱包。
+  8. GreezeManagerService.updateFrozenInfoForImmobulus(uid, type)：原版不比较 uid，
+     把所有已冻结进程标成 isFrozenByLaunchMode。triggerQuickFreezeAction 在启动加速
+     之外也会调用它（本机：熄屏后日历小部件被冻结时），之后微信/QQ 的网络包唤醒全被
+     推迟到下一次启动加速结束（通常是下次亮屏）。改为只标记传入的 uid。
+  9. GreezeManagerService.reportNet：isFrozenByLaunchMode 只在
+     AurogonImmobulusMode.isRunningLaunchMode() 为真时推迟解冻，否则照常
+     thawUid(uid, 1000, "packet")。见 docs/MiPush与FCM推送_诊断与修复.md 第 5 节。
 
   三个桥接类（patches/screen-color/RmxScreenColorBridge.java、
   patches/cos-wallet/RmxWalletBridge.java、
@@ -277,9 +284,66 @@ def patch_wallet_freeze(s):
         "TransfermLocalAllowList")
 
 
+FROZEN_INFO = "Lcom/miui/server/greeze/GreezeManagerService$FrozenInfo;"
+IMMOB_FIELD = ("Lcom/miui/server/greeze/GreezeManagerService;->mImmobulusMode:"
+               "Lcom/miui/server/greeze/AurogonImmobulusMode;")
+
+
+def patch_frozen_info_uid(s):
+    """updateFrozenInfoForImmobulus(uid, type) ignores uid and marks every
+    frozen process.  triggerQuickFreezeAction calls it outside launch mode
+    (e.g. the calendar widget found already frozen after screen off), so all
+    frozen apps keep isFrozenByLaunchMode until the next launch mode ends and
+    their packet wakeups are deferred.  Only mark the given uid."""
+    start, end = method_span(s, ".method public updateFrozenInfoForImmobulus(II)V")
+    body = s[start:end]
+    if "RMX5010" in body:
+        raise SystemExit("updateFrozenInfoForImmobulus already patched")
+    m = re.search(r"(    check-cast v2, %s\n)(?:.*\n)*?    and-int/lit8 v3, p2, 0x8\n"
+                  % re.escape(FROZEN_INFO), body)
+    skip = re.search(r"if-eqz v3, (:cond_\w+)\n\n(?:    \.line \d+\n)?    iput-boolean v4, v2, %s"
+                     r"->isFrozenByLaunchMode:Z\n\n(?:    \.line \d+\n)?(?:    \.end local v2.*\n)?"
+                     r"    \1\n" % re.escape(FROZEN_INFO), body)
+    if not m or not skip or ".registers 8" not in body:
+        raise SystemExit("updateFrozenInfoForImmobulus: unexpected body")
+    # v3 is rewritten right after (and-int/lit8 v3, p2, ...); the skip label
+    # is the loop's increment.
+    add = ("    # RMX5010: only the given uid (stock marks every frozen process)\n"
+           "    iget v3, v2, %s->uid:I\n\n"
+           "    if-ne v3, p1, %s\n\n" % (FROZEN_INFO, skip.group(1)))
+    i = m.end(1)
+    body = body[:i] + add + body[i:]
+    return s[:start] + body + s[end:]
+
+
+def patch_reportnet_launch_mode(s):
+    """reportNet defers the packet thaw (addLaunchModeQiutList) for a uid
+    marked isFrozenByLaunchMode.  Defer only while launch mode is running;
+    otherwise thaw as for any other frozen uid."""
+    start, end = method_span(s, ".method public reportNet(IJ)V")
+    body = s[start:end]
+    if "RMX5010" in body:
+        raise SystemExit("reportNet already patched")
+    m = re.search(r"    iget-boolean v5, v4, %s->isFrozenByLaunchMode:Z\n\n"
+                  r"    if-eqz v5, (:cond_\w+)\n" % re.escape(FROZEN_INFO), body)
+    if not m or body.count("addLaunchModeQiutList(I)V") != 1:
+        raise SystemExit("reportNet: launch mode branch not found")
+    # v5 is reloaded by the next instruction of both branches.
+    add = ("\n    # RMX5010: defer only while launch mode is actually running\n"
+           "    iget-object v5, p0, %s\n\n"
+           "    invoke-virtual {v5}, Lcom/miui/server/greeze/AurogonImmobulusMode;"
+           "->isRunningLaunchMode()Z\n\n"
+           "    move-result v5\n\n"
+           "    if-eqz v5, %s\n" % (IMMOB_FIELD, m.group(1)))
+    i = m.end()
+    body = body[:i] + add + body[i:]
+    return s[:start] + body + s[end:]
+
+
 PATCHES = ((GREEZE, patch_gms), (IMMOB, patch_allow), (TOUCH_WAKE, patch_dt2w),
            (DFMS, patch_dfms), (VIBRATOR, patch_vibrator), (SHORTCUT, patch_shortcut),
-           (IMMOB, patch_wallet_freeze))
+           (IMMOB, patch_wallet_freeze), (GREEZE, patch_frozen_info_uid),
+           (GREEZE, patch_reportnet_launch_mode))
 
 
 def main(src, out, extra_dex=None):
